@@ -1,119 +1,87 @@
-// Every sound in the game is a synthesized WebAudio bleep — there are no
-// audio files. A tiny bank of tone recipes: jump, flap, collect arpeggios
-// that climb with the combo, the near-miss whoosh, the hit thud, and the
-// caught / escaped jingles.
-
-function createSoundBank() {
-  let ctx = null;
+// Turkey Run: Gobble Dash — all sound is synthesised WebAudio, no assets.
+// The context is created lazily on the first user gesture (browser policy),
+// and every effect is a couple of oscillators / filtered noise bursts.
+TR.audio = (function () {
+  let ctx = null, master = null, noiseBuf = null;
   let muted = false;
 
   function ensure() {
-    if (ctx) {
-      if (ctx.state === "suspended") ctx.resume();
-      return ctx;
-    }
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return null;
-    ctx = new AC();
-    return ctx;
+    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return true; }
+    try {
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      master = ctx.createGain();
+      master.gain.value = muted ? 0 : 0.5;
+      master.connect(ctx.destination);
+      const len = ctx.sampleRate * 0.5;
+      noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      return true;
+    } catch (e) { return false; }
   }
 
-  function tone(freqFrom, freqTo, dur, type, gainPeak, when = 0) {
-    if (muted) return;
-    const ac = ensure();
-    if (!ac) return;
-    const t0 = ac.currentTime + when;
-    const osc = ac.createOscillator();
-    const gain = ac.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freqFrom, t0);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(30, freqTo), t0 + dur);
-    gain.gain.setValueAtTime(0.0001, t0);
-    gain.gain.exponentialRampToValueAtTime(gainPeak, t0 + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    osc.connect(gain).connect(ac.destination);
-    osc.start(t0);
-    osc.stop(t0 + dur + 0.05);
+  function tone(freqA, freqB, dur, type, vol, delay) {
+    if (!ensure()) return;
+    const t0 = ctx.currentTime + (delay || 0);
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type || 'square';
+    o.frequency.setValueAtTime(freqA, t0);
+    o.frequency.exponentialRampToValueAtTime(Math.max(30, freqB), t0 + dur);
+    g.gain.setValueAtTime(vol || 0.2, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    o.connect(g); g.connect(master);
+    o.start(t0); o.stop(t0 + dur + 0.02);
   }
 
-  function noise(dur, gainPeak, when = 0, sweepTo = 300) {
-    if (muted) return;
-    const ac = ensure();
-    if (!ac) return;
-    const t0 = ac.currentTime + when;
-    const len = Math.max(1, Math.floor(ac.sampleRate * dur));
-    const buffer = ac.createBuffer(1, len, ac.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
-    const src = ac.createBufferSource();
-    src.buffer = buffer;
-    const filter = ac.createBiquadFilter();
-    filter.type = "bandpass";
-    filter.frequency.setValueAtTime(2400, t0);
-    filter.frequency.exponentialRampToValueAtTime(sweepTo, t0 + dur);
-    const gain = ac.createGain();
-    gain.gain.setValueAtTime(gainPeak, t0);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    src.connect(filter).connect(gain).connect(ac.destination);
-    src.start(t0);
+  function noise(dur, vol, freq, q, delay) {
+    if (!ensure()) return;
+    const t0 = ctx.currentTime + (delay || 0);
+    const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass';
+    f.frequency.value = freq || 1200; f.Q.value = q || 0.8;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol || 0.2, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    src.connect(f); f.connect(g); g.connect(master);
+    src.start(t0); src.stop(t0 + dur + 0.02);
   }
 
   return {
-    unlock() {
-      ensure();
-    },
-    toggleMute() {
+    unlock: ensure,
+    toggleMute: function () {
       muted = !muted;
+      if (master) master.gain.value = muted ? 0 : 0.5;
       return muted;
     },
-    isMuted() {
-      return muted;
+    get muted() { return muted; },
+    click: function () { tone(660, 520, 0.07, 'square', 0.12); },
+    jump: function () { tone(280, 640, 0.16, 'square', 0.16); noise(0.1, 0.05, 2400, 1); },
+    flap: function () { tone(420, 880, 0.14, 'triangle', 0.18); noise(0.16, 0.1, 1600, 0.7); },
+    duck: function () { noise(0.12, 0.1, 700, 0.8); },
+    step: function () { noise(0.05, 0.045, 500, 0.6); },
+    collect: function (gold) {
+      if (gold) { tone(1180, 1180, 0.09, 'square', 0.14); tone(1560, 1560, 0.12, 'square', 0.14, 0.07); tone(2090, 2090, 0.16, 'square', 0.12, 0.14); }
+      else { tone(920, 1240, 0.08, 'square', 0.13); tone(1380, 1380, 0.07, 'square', 0.09, 0.05); }
     },
-    jump() {
-      tone(320, 660, 0.14, "square", 0.05);
+    power: function () {
+      tone(523, 523, 0.1, 'square', 0.16); tone(659, 659, 0.1, 'square', 0.16, 0.08);
+      tone(784, 784, 0.1, 'square', 0.16, 0.16); tone(1046, 1046, 0.2, 'square', 0.18, 0.24);
     },
-    flap() {
-      tone(500, 880, 0.1, "square", 0.04);
-      noise(0.08, 0.03);
+    nearMiss: function () { noise(0.22, 0.16, 2600, 0.5); tone(1400, 300, 0.2, 'sine', 0.1); },
+    warn: function () { tone(196, 196, 0.14, 'sawtooth', 0.2); tone(196, 196, 0.14, 'sawtooth', 0.2, 0.2); },
+    lunge: function () { noise(0.3, 0.22, 900, 0.5); tone(160, 60, 0.3, 'sawtooth', 0.16); },
+    hit: function () { noise(0.25, 0.3, 300, 0.4); tone(140, 55, 0.3, 'sawtooth', 0.24); },
+    smash: function () { noise(0.2, 0.28, 1800, 0.4); noise(0.3, 0.2, 350, 0.5, 0.03); tone(220, 70, 0.18, 'triangle', 0.2); },
+    shieldPop: function () { tone(340, 90, 0.25, 'sine', 0.26); noise(0.2, 0.14, 500, 0.7); },
+    caught: function () {
+      tone(392, 392, 0.22, 'triangle', 0.2); tone(370, 370, 0.22, 'triangle', 0.2, 0.24);
+      tone(349, 349, 0.22, 'triangle', 0.2, 0.48); tone(311, 240, 0.55, 'triangle', 0.22, 0.72);
+      noise(0.5, 0.1, 800, 0.5, 0.7);
     },
-    duck() {
-      tone(420, 210, 0.09, "square", 0.035);
-    },
-    collect(comboStep) {
-      const base = 540 + Math.min(comboStep, 10) * 45;
-      tone(base, base * 1.01, 0.07, "triangle", 0.09);
-      tone(base * 1.335, base * 1.335, 0.09, "triangle", 0.09, 0.055);
-    },
-    golden() {
-      tone(880, 880, 0.08, "triangle", 0.1);
-      tone(1174, 1174, 0.08, "triangle", 0.1, 0.07);
-      tone(1568, 1568, 0.14, "triangle", 0.1, 0.14);
-    },
-    nearMiss() {
-      noise(0.16, 0.12, 0, 500);
-      tone(1150, 1600, 0.1, "sine", 0.04);
-    },
-    hit() {
-      tone(190, 60, 0.28, "sawtooth", 0.16);
-      noise(0.2, 0.14, 0, 220);
-    },
-    heartLost() {
-      tone(392, 392, 0.12, "triangle", 0.09);
-      tone(311, 311, 0.12, "triangle", 0.09, 0.12);
-      tone(233, 180, 0.24, "triangle", 0.09, 0.24);
-    },
-    caught() {
-      tone(523, 523, 0.16, "square", 0.07);
-      tone(466, 466, 0.16, "square", 0.07, 0.16);
-      tone(415, 415, 0.16, "square", 0.07, 0.32);
-      tone(349, 300, 0.42, "square", 0.08, 0.48);
-    },
-    escaped() {
-      const notes = [523, 659, 784, 1046, 784, 1046, 1318];
-      notes.forEach((f, i) => tone(f, f, 0.16, "triangle", 0.1, i * 0.11));
-    },
-    click() {
-      tone(700, 700, 0.05, "square", 0.05);
+    win: function () {
+      const seq = [523, 659, 784, 1046, 784, 1046, 1318];
+      for (let i = 0; i < seq.length; i++) tone(seq[i], seq[i], 0.16, 'square', 0.16, i * 0.11);
+      noise(0.6, 0.06, 3200, 0.4, 0.2);
     },
   };
-}
+})();

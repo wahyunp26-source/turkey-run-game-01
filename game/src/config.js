@@ -1,72 +1,62 @@
-// Turkey Run: Gobble Dash — tuning and palette.
-// Every number the rest of the game argues about lives here.
+// Turkey Run: Gobble Dash — tuning constants and the shared TR namespace.
+// Every other module hangs its public surface off window.TR so the classic
+// scripts can load in a plain order with no build step and no modules.
+window.TR = window.TR || {};
 
-const CONFIG = {
-  // The canvas is a fixed stage; the page scales it to fit the window.
-  viewWidth: 1280,
-  viewHeight: 720,
-  groundY: 606, // the dirt line the turkey's feet land on
-
-  // The run.
-  escapeDistanceM: 1200, // reach the forest line and the turkey is free
-  pixelsPerMeter: 46,
-  startSpeed: 372, // px per second, world scroll
-  maxSpeed: 812,
-  speedRamp: 7.5, // px per second gained per second of running
-  gravity: 2350,
-  jumpVelocity: 905,
-  flapVelocity: 690, // the mid-air second jump, a wing flap
-  duckFastFall: 2600, // extra downward pull while ducking in the air
-
-  // The turkey.
-  turkeyX: 318, // fixed screen x; the world runs past him
-  turkeyWidth: 96,
-  turkeyHeight: 88,
-  duckHeight: 54,
+TR.CFG = {
+  // Track: three lanes, turkey runs toward -Z, the world streams past +Z.
+  lanes: [-2.3, 0, 2.3],
+  goalMeters: 1200,          // the forest line: reach it and you are free
+  startSpeed: 11.5,          // metres per second at the gun
+  maxSpeed: 26,              // cruising cap before boost
+  speedRamp: 0.16,           // extra m/s gained per second survived
+  boostSpeed: 35,
+  gravity: -32,
+  jumpVel: 11.8,
+  flapVel: 9.6,              // the mid-air second hop, wings doing the work
+  duckTime: 0.5,
   startHearts: 3,
-  invincibleSec: 1.35, // grace after a hit
-
-  // The farmer. danger runs 0 (far behind) to 1 (hands on the turkey).
-  dangerFromHit: 0.34,
-  dangerCreep: 0.0075, // per second, the farmer never truly gives up
-  dangerRelief: 0.055, // per second of clean running, he falls back
-  dangerNearMissRelief: 0.045,
-
-  // Scoring.
-  cornPoints: 10,
-  pumpkinPoints: 25,
-  goldenCornPoints: 60,
-  nearMissPoints: 25,
-  comboWindowSec: 2.6, // collect again within this to grow the combo
-  comboPerStep: 4, // pickups per multiplier step
-  maxMultiplier: 8,
-
-  // Spawning, in pixels of world travel between events.
-  obstacleGapMin: 430,
-  obstacleGapMax: 760,
-  harvestGapMin: 300,
-  harvestGapMax: 640,
-
-  // Sunset palette, shared by every layer of the render.
-  colors: {
-    skyTop: "#3b2d5c",
-    skyMid: "#a03d63",
-    skyLow: "#e2703a",
-    skyGlow: "#ffb347",
-    sun: "#ffd98a",
-    sunCore: "#fff3c4",
-    hillFar: "#6d3b5e",
-    hillNear: "#7c452f",
-    fieldFar: "#a8642f",
-    fieldNear: "#8a5227",
-    dirt: "#6e4525",
-    dirtDark: "#59371d",
-    grass: "#7d8f2e",
-    trunk: "#4a3220",
-    leafRed: "#c2451e",
-    leafOrange: "#e07b26",
-    leafGold: "#eda93a",
-    cream: "#fff6e3",
-    ink: "#2c1a12",
-  },
+  maxHearts: 5,
+  magnetTime: 8,
+  magnetRadius: 3.4,
+  boostTime: 5,
+  shieldName: 'gravy shield',
+  invulnTime: 1.25,          // mercy blink after a hit
+  comboWindow: 3.6,          // seconds to keep the chain alive
+  comboStep: 8,              // chain links per +0.5 multiplier
+  comboMax: 8,
+  nearMissSlowmo: 0.55,      // timescale dip on a near miss
+  farmerCruiseGap: 8.5,      // metres behind when the run is clean
+  farmerMinGap: 3.4,         // closer than this and he can lunge
+  lungeEveryMin: 6.5,
+  lungeEveryMax: 11,
+  spawnAhead: 95,            // keep the track filled this far ahead
+  despawnZ: 16,
 };
+
+// mulberry32: tiny deterministic RNG so a seed always grows the same run
+// (the screenshot scenes rely on this).
+TR.makeRng = function (seed) {
+  let a = (seed >>> 0) || 1;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+TR.clamp = function (v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); };
+TR.lerp = function (a, b, t) { return a + (b - a) * t; };
+TR.rand = function (rng, lo, hi) { return lo + rng() * (hi - lo); };
+TR.pick = function (rng, arr) { return arr[Math.floor(rng() * arr.length) % arr.length]; };
+
+// URL parameters: ?seed= fixes the RNG, ?shot= asks shots.js to compose a
+// still scene instead of starting the title screen.
+TR.params = (function () {
+  const q = new URLSearchParams(location.search);
+  return {
+    seed: q.has('seed') ? (parseInt(q.get('seed'), 10) || 1) : null,
+    shot: q.get('shot') || null,
+  };
+})();

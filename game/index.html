@@ -1,42 +1,224 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Turkey Run: Gobble Dash</title>
 <style>
-  html, body {
-    margin: 0;
-    padding: 0;
-    background: #180d08;
-    height: 100%;
-    overflow: hidden;
-  }
-  body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  canvas {
-    display: block;
-    width: 100vw;
-    height: 100vh;
-    object-fit: contain;
-    background: #3b2d5c;
-    touch-action: none;
-    cursor: pointer;
-  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #1c1420;
+    font-family: "Trebuchet MS", "Segoe UI", Verdana, sans-serif; }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; }
+  .layer { position: fixed; inset: 0; pointer-events: none; }
+
+  /* ---------- HUD ---------- */
+  #hud { display: none; z-index: 5; }
+  #topbar { position: absolute; top: 0; left: 0; right: 0; padding: 10px 118px 10px 14px;
+    display: flex; align-items: flex-start; gap: 14px;
+    background: linear-gradient(180deg, rgba(20,10,4,0.55), rgba(20,10,4,0)); }
+  .hudbox { color: #fff7e8; text-shadow: 0 2px 3px rgba(0,0,0,0.6); }
+  #score { font-size: 30px; font-weight: 900; letter-spacing: 0.5px; line-height: 1; }
+  #dist { font-size: 15px; font-weight: 700; opacity: 0.92; margin-top: 3px; }
+  #hearts { font-size: 19px; letter-spacing: 2px; margin-top: 4px; }
+  #comboWrap { min-width: 118px; transition: opacity 0.2s; }
+  #comboMult { font-size: 24px; font-weight: 900; color: #ffd94a; }
+  .bar { height: 7px; border-radius: 4px; background: rgba(0,0,0,0.45); overflow: hidden; margin-top: 3px; }
+  .bar > div { height: 100%; border-radius: 4px; transition: width 0.08s linear; }
+  #comboFill { background: linear-gradient(90deg, #ffb35c, #ffd94a); }
+  #mission { margin-left: auto; text-align: right; font-size: 13.5px; font-weight: 700;
+    color: #ffe9bd; line-height: 1.5; }
+  #powTimers { position: absolute; top: 86px; left: 14px; display: flex; flex-direction: column; gap: 6px; }
+  .pow { position: relative; width: 118px; height: 24px; border-radius: 12px;
+    background: rgba(20,12,6,0.62); color: #fff; font-size: 15px; line-height: 24px;
+    padding-left: 9px; overflow: hidden; }
+  .pow i { position: absolute; left: 0; bottom: 0; height: 4px; background: #ffd94a; display: block; }
+  #progressWrap { position: absolute; top: 64px; left: 50%; transform: translateX(-50%);
+    width: min(520px, 56vw); }
+  #progressTrack { position: relative; height: 10px; border-radius: 5px;
+    background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.35); }
+  #progressFill { height: 100%; width: 0%; border-radius: 5px;
+    background: linear-gradient(90deg, #e07b24, #ffd94a); transition: width 0.15s linear; }
+  #progressTurkey { position: absolute; top: -13px; left: 0%; font-size: 17px;
+    transform: translateX(-50%); transition: left 0.15s linear; }
+  #progressTree { position: absolute; top: -12px; right: -8px; font-size: 16px; }
+  #dangerWrap { position: absolute; left: 14px; bottom: 16px; width: 190px; }
+  #dangerLabel { color: #ffe9bd; font-size: 12px; font-weight: 800; letter-spacing: 1px;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.7); margin-bottom: 4px; }
+  #dangerTrack { position: relative; height: 11px; border-radius: 6px;
+    background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.3); }
+  #dangerFill { height: 100%; width: 0%; border-radius: 6px; background: #ffd94a; transition: width 0.12s linear; }
+  #dangerFace { position: absolute; top: -11px; left: 0%; font-size: 16px; transform: translateX(-50%); }
+  .iconbtn { pointer-events: auto; position: absolute; top: 10px; width: 42px; height: 42px;
+    border-radius: 50%; border: 2px solid rgba(255,255,255,0.5); background: rgba(20,12,6,0.55);
+    color: #fff; font-size: 19px; cursor: pointer; z-index: 8; }
+  #muteBtn { right: 14px; }
+  #pauseBtn { right: 64px; }
+  .iconbtn:hover { background: rgba(60,32,10,0.8); }
+
+  /* ---------- overlays ---------- */
+  #vig { z-index: 4; opacity: 0;
+    background: radial-gradient(ellipse at center, transparent 52%, rgba(200,20,0,0.55) 100%); }
+  #flash { z-index: 6; opacity: 0; background: #ff2a1a; }
+  #popups { z-index: 7; overflow: hidden; }
+  .popup { position: absolute; transform: translate(-50%, -100%);
+    font-weight: 900; font-size: 19px; color: #fff7e8; white-space: nowrap;
+    text-shadow: 0 2px 0 rgba(90,40,0,0.8), 0 0 12px rgba(255,160,40,0.65); }
+  .popup.big { font-size: 27px; color: #ffd94a; }
+  .popup.hurt { font-size: 30px; color: #ff5a3c; }
+  .popup.warn { font-size: 52px; color: #ff4030; text-shadow: 0 3px 0 rgba(60,0,0,0.85), 0 0 18px rgba(255,60,30,0.8); }
+  .screen { z-index: 10; display: none; flex-direction: column; align-items: center;
+    justify-content: center; text-align: center; pointer-events: auto;
+    background: radial-gradient(ellipse at 50% 38%, rgba(30,14,4,0.25), rgba(16,7,2,0.72)); }
+  .title1 { font-size: clamp(44px, 9vw, 92px); font-weight: 900; letter-spacing: 2px;
+    color: #ffd94a; text-shadow: 0 4px 0 #b34a1f, 0 8px 0 rgba(90,30,5,0.9), 0 14px 34px rgba(0,0,0,0.7); }
+  .title2 { font-size: clamp(19px, 3.4vw, 32px); font-weight: 900; color: #fff3d6;
+    letter-spacing: 4px; margin-top: 2px; text-shadow: 0 3px 8px rgba(0,0,0,0.8); }
+  .tagline { margin-top: 16px; max-width: 560px; color: #ffe9bd; font-size: clamp(14px, 2vw, 18px);
+    line-height: 1.5; text-shadow: 0 2px 6px rgba(0,0,0,0.9); padding: 0 18px; }
+  .bigbtn { pointer-events: auto; margin-top: 26px; padding: 15px 46px; font-size: 23px; font-weight: 900;
+    font-family: inherit; color: #3a1c05; background: linear-gradient(180deg, #ffd94a, #f09a26);
+    border: 3px solid #fff0c0; border-radius: 999px; cursor: pointer;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.55), inset 0 2px 0 rgba(255,255,255,0.7); }
+  .bigbtn:hover { transform: scale(1.05); }
+  .smallbtn { pointer-events: auto; margin-top: 13px; padding: 9px 26px; font-size: 16px; font-weight: 800;
+    font-family: inherit; color: #ffe9bd; background: rgba(30,16,6,0.75);
+    border: 2px solid rgba(255,217,74,0.65); border-radius: 999px; cursor: pointer; }
+  .smallbtn:hover { background: rgba(70,38,12,0.9); }
+  .hintline { margin-top: 20px; color: rgba(255,240,210,0.85); font-size: 13.5px;
+    text-shadow: 0 1px 4px rgba(0,0,0,0.9); line-height: 1.7; padding: 0 14px; }
+  #finalBest { margin-top: 12px; color: #ffd94a; font-weight: 800; font-size: 15px;
+    text-shadow: 0 2px 5px rgba(0,0,0,0.8); }
+  .card { background: rgba(24,12,5,0.88); border: 2px solid rgba(255,217,74,0.5);
+    border-radius: 18px; padding: 22px 26px; max-width: min(680px, 92vw);
+    max-height: 86vh; overflow-y: auto; color: #fff3d6; }
+  .card h2 { color: #ffd94a; font-size: 27px; margin-bottom: 12px; }
+  .card table { width: 100%; border-collapse: collapse; font-size: 15.5px; }
+  .card td { padding: 5px 6px; text-align: left; vertical-align: top; }
+  .card td:first-child { font-size: 19px; width: 44px; text-align: center; }
+  #endTitle { font-size: clamp(34px, 6.2vw, 56px); font-weight: 900; color: #ffd94a;
+    text-shadow: 0 4px 0 #b34a1f, 0 10px 28px rgba(0,0,0,0.75); }
+  #endSub { margin-top: 10px; max-width: 520px; color: #ffe9bd; font-size: 16.5px; line-height: 1.5;
+    text-shadow: 0 2px 6px rgba(0,0,0,0.9); padding: 0 16px; }
+  #statsGrid { margin-top: 20px; display: grid; grid-template-columns: repeat(3, minmax(120px, 1fr));
+    gap: 9px; max-width: 640px; width: 92vw; }
+  .stat { background: rgba(24,12,5,0.82); border: 1.5px solid rgba(255,217,74,0.4);
+    border-radius: 13px; padding: 9px 12px; color: #ffe9bd; font-size: 13px; text-align: left; }
+  .stat b { display: block; color: #fff; font-size: 19px; margin-top: 2px; }
+  .stat.missions { grid-column: span 3; }
+  .stat.missions b { font-size: 14.5px; line-height: 1.55; }
+
+  /* ---------- touch controls ---------- */
+  #touchBtns { z-index: 8; display: none; }
+  @media (pointer: coarse) { #touchBtns { display: block; } }
+  .tbtn { pointer-events: auto; position: absolute; bottom: 20px; width: 62px; height: 62px;
+    border-radius: 50%; border: 2px solid rgba(255,255,255,0.5); background: rgba(20,12,6,0.5);
+    color: #fff; font-size: 26px; }
+  #tbL { left: 16px; } #tbR { left: 90px; } #tbU { right: 90px; } #tbD { right: 16px; }
 </style>
 </head>
 <body>
-<canvas id="stage" width="1280" height="720"></canvas>
+<div id="stage"></div>
+
+<div id="vig" class="layer"></div>
+<div id="flash" class="layer"></div>
+
+<div id="hud" class="layer">
+  <div id="topbar">
+    <div class="hudbox">
+      <div id="score">0</div>
+      <div id="dist">0 m</div>
+      <div id="hearts">❤️❤️❤️</div>
+    </div>
+    <div class="hudbox" id="comboWrap">
+      <div id="comboMult">×1.0</div>
+      <div class="bar"><div id="comboFill" style="width:0%"></div></div>
+      <div style="font-size:11.5px;font-weight:800;letter-spacing:1px;">COMBO</div>
+    </div>
+    <div class="hudbox" id="mission"></div>
+  </div>
+  <div id="progressWrap">
+    <div id="progressTrack">
+      <div id="progressFill"></div>
+      <div id="progressTurkey">🦃</div>
+      <div id="progressTree">🌲</div>
+    </div>
+  </div>
+  <div id="powTimers"></div>
+  <div id="dangerWrap">
+    <div id="dangerLabel">FARMER-O-METER</div>
+    <div id="dangerTrack"><div id="dangerFill"></div><div id="dangerFace">🧑‍🌾</div></div>
+  </div>
+</div>
+<button id="pauseBtn" class="iconbtn" title="Pause (P)">⏸</button>
+<button id="muteBtn" class="iconbtn" title="Mute (M)">🔊</button>
+
+<div id="popups" class="layer"></div>
+
+<div id="touchBtns" class="layer">
+  <button class="tbtn" id="tbL" data-act="left">◀</button>
+  <button class="tbtn" id="tbR" data-act="right">▶</button>
+  <button class="tbtn" id="tbU" data-act="jump">⤒</button>
+  <button class="tbtn" id="tbD" data-act="duck">⤓</button>
+</div>
+
+<div id="titleScr" class="layer screen">
+  <div class="title1">🦃 TURKEY RUN</div>
+  <div class="title2">GOBBLE DASH</div>
+  <p class="tagline">Thanksgiving morning. One very determined turkey has other plans.
+    Sprint the autumn farm at sunset, hurdle the hay, leap the dinner table, duck the
+    flying carving knives — and whatever you do, don't let the farmer catch up.
+    The forest line is <b>1,200 m</b> out. Freedom tastes better than gravy.</p>
+  <button id="playBtn" class="bigbtn">▶ RUN FOR IT!</button>
+  <button id="howBtn" class="smallbtn">How to play</button>
+  <div id="finalBest">Best score: 0</div>
+  <div class="hintline">⬅ ➡ change lane &nbsp;·&nbsp; ⬆ / SPACE jump (again mid-air = flap-jump) &nbsp;·&nbsp; ⬇ duck &nbsp;·&nbsp; P pause &nbsp;·&nbsp; M mute<br>
+  Touch: swipe to steer, tap to jump</div>
+</div>
+
+<div id="howScr" class="layer screen">
+  <div class="card">
+    <h2>How to play</h2>
+    <table>
+      <tr><td>⬅➡</td><td><b>Change lane.</b> The only answer to the cast-iron oven and the rolling pumpkin.</td></tr>
+      <tr><td>⬆</td><td><b>Jump</b> hay bales, fences and dinner tables. Press again mid-air to <b>flap-jump</b>.</td></tr>
+      <tr><td>⬇</td><td><b>Duck</b> under flying carving knives (or jump clean over them).</td></tr>
+      <tr><td>🌽</td><td><b>Corn, pumpkins, golden corn</b> build your combo multiplier, up to ×8.</td></tr>
+      <tr><td>🧲</td><td><b>Corn Magnet</b> — harvest flies to you for 8 s.</td></tr>
+      <tr><td>🛡️</td><td><b>Gravy Shield</b> — one free hit. Spend it wisely.</td></tr>
+      <tr><td>⚡</td><td><b>Apple-Cider Boost</b> — 5 s of invincible sprint. Smash through everything.</td></tr>
+      <tr><td>❤️</td><td><b>Heart</b> — one heart back, up to five.</td></tr>
+      <tr><td>🧑‍🌾</td><td><b>The farmer</b> gains on you when you stumble. When he raises his fork — <b>switch lanes or jump</b>, he's lunging!</td></tr>
+      <tr><td>🌲</td><td>Reach <b>1,200 m</b> and the Freedom Forest to win. Run out of hearts and you're dinner.</td></tr>
+    </table>
+    <button id="howBack" class="smallbtn">← Back</button>
+  </div>
+</div>
+
+<div id="pauseScr" class="layer screen">
+  <div class="title1" style="font-size:52px;">⏸ PAUSED</div>
+  <p class="tagline">The farmer is catching his breath too.</p>
+  <button id="resumeBtn" class="bigbtn">▶ KEEP RUNNING</button>
+</div>
+
+<div id="endScr" class="layer screen">
+  <div id="endTitle">🍗 CAUGHT!</div>
+  <p id="endSub"></p>
+  <div id="statsGrid"></div>
+  <button id="againBtn" class="bigbtn">↻ RUN AGAIN</button>
+  <div class="hintline">or press ENTER</div>
+</div>
+
+<script src="vendor/three.min.js"></script>
 <script src="src/config.js"></script>
-<script src="src/random.js"></script>
 <script src="src/audio.js"></script>
 <script src="src/input.js"></script>
+<script src="src/textures.js"></script>
+<script src="src/fx.js"></script>
 <script src="src/world.js"></script>
-<script src="src/render.js"></script>
+<script src="src/actors.js"></script>
+<script src="src/obstacles.js"></script>
+<script src="src/game.js"></script>
 <script src="src/shots.js"></script>
-<script src="src/main.js"></script>
 </body>
 </html>
